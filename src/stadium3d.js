@@ -175,6 +175,7 @@ export function crearEstadio(contenedor, { alTocarButaca } = {}) {
   construirGraderia();
   construirButacas();
   construirHalo();
+  construirBanderas();
 
   ajustarTamano();
   if (window.ResizeObserver) new ResizeObserver(ajustarTamano).observe(contenedor);
@@ -293,6 +294,90 @@ function construirButacas() {
     scene.add(m);
     return m;
   });
+}
+
+// ---------- Banderas (estilo plano) ----------
+
+/** Bandera de El Salvador simplificada: azul-blanco-azul con un emblema plano. */
+function dibujarBanderaSV(ctx, x, y, w, h) {
+  ctx.fillStyle = '#0f47af'; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y + h / 3, w, h / 3);
+  // Emblema plano: triángulo dorado con un círculo verde, sin detalles.
+  const cx = x + w / 2, cy = y + h / 2, r = h / 7;
+  ctx.fillStyle = '#e2b53e';
+  ctx.beginPath(); ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 1.05, cy + r * 0.75); ctx.lineTo(cx - r * 1.05, cy + r * 0.75); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#2f8f4e';
+  ctx.beginPath(); ctx.arc(cx, cy + r * 0.25, r * 0.32, 0, Math.PI * 2); ctx.fill();
+}
+
+/** Rayo plano verde estilo Supabase (dibujado a mano con polígonos simples). */
+function dibujarRayo(ctx, x, y, s) {
+  ctx.fillStyle = '#3ecf8e';
+  ctx.beginPath();
+  ctx.moveTo(x + s * 0.58, y);
+  ctx.lineTo(x + s * 0.08, y + s * 0.6);
+  ctx.lineTo(x + s * 0.5, y + s * 0.6);
+  ctx.lineTo(x + s * 0.42, y + s);
+  ctx.lineTo(x + s * 0.92, y + s * 0.4);
+  ctx.lineTo(x + s * 0.5, y + s * 0.4);
+  ctx.closePath(); ctx.fill();
+}
+
+/** Textura de un canvas 2D. */
+function textura(w, h, dibujo) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  dibujo(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/**
+ * Banderitas en mástiles alrededor del borde de la gradería (El Salvador y
+ * verde Supabase intercalados) y un cartel en el cielo con la bandera de
+ * El Salvador y el rayo de Supabase, siempre de frente a la cámara.
+ */
+function construirBanderas() {
+  const texSV = textura(192, 120, (ctx, w, h) => dibujarBanderaSV(ctx, 0, 0, w, h));
+  const texSB = textura(192, 120, (ctx, w, h) => {
+    ctx.fillStyle = '#1c1c1c'; ctx.fillRect(0, 0, w, h);
+    dibujarRayo(ctx, w / 2 - 40, h / 2 - 40, 80);
+  });
+  const geoTela = new THREE.PlaneGeometry(6, 3.75);
+  const geoMastil = new THREE.CylinderGeometry(0.12, 0.12, 10, 6);
+  const matMastil = new THREE.MeshLambertMaterial({ color: 0x9a9a9a });
+  const borde = FILAS * PASO_FILA + 2;
+  const altura = FILAS * ALTO_FILA;
+  const N = 16;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const x = (RADIO_X + borde) * Math.cos(a);
+    const z = -(RADIO_Z + borde) * Math.sin(a);
+    const mastil = new THREE.Mesh(geoMastil, matMastil);
+    mastil.position.set(x, altura + 5, z);
+    scene.add(mastil);
+    const tela = new THREE.Mesh(geoTela, new THREE.MeshBasicMaterial({ map: i % 2 ? texSB : texSV, side: THREE.DoubleSide }));
+    tela.position.set(x, altura + 8.2, z);
+    tela.lookAt(0, altura + 8.2, 0); // de cara a la cancha
+    tela.translateX(3);
+    scene.add(tela);
+  }
+
+  // Cartel en el cielo: bandera de El Salvador + rayo de Supabase.
+  const texCielo = textura(1024, 320, (ctx, w, h) => {
+    dibujarBanderaSV(ctx, 0, 20, 440, 280);
+    ctx.fillStyle = 'rgba(237,237,237,0.9)';
+    ctx.font = 'bold 90px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('×', 480, h / 2);
+    dibujarRayo(ctx, 600, 40, 240);
+    ctx.font = 'bold 70px system-ui, sans-serif';
+    ctx.fillStyle = '#ededed';
+  });
+  const cartel = new THREE.Sprite(new THREE.SpriteMaterial({ map: texCielo, fog: false, depthWrite: false }));
+  cartel.scale.set(96, 30, 1);
+  cartel.position.set(0, 42, -140); // detrás de la cabecera norte
+  scene.add(cartel);
 }
 
 function construirHalo() {

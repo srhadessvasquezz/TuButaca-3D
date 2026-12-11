@@ -250,3 +250,4 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .aviso-centro strong { font-size: 20px; color: var(--ambar); }
 .aviso-centro span { color: var(--texto-suave); font-size: 14px; }
 .aviso-centro.saliendo { opacity: 0; }
+.contexto { margin: 0; font-size: 13px; line-height: 1.45; color: var(--texto-suave); border-left: 3px solid var(--verde); padding-left: 10px; }

@@ -222,6 +222,8 @@ export function pedirRegistro(nombreActual = '') {
     fila.append(crear('i', 'punto grande ' + clase), txt);
     colores.append(fila);
   }
+  const contexto = crear('p', 'contexto',
+    'Inspirado en el Estadio Cuscatlán (San Salvador): gradería ovalada de un nivel con 44,836 butacas alrededor de una cancha de 105 × 68 m. Es una aproximación, no el plano oficial.');
   const campo = crear('label', 'campo');
   const input = crear('input', 'entrada');
   input.type = 'text';
@@ -241,7 +243,7 @@ export function pedirRegistro(nombreActual = '') {
     logo,
     crear('span', 'registro-etiqueta', 'BUILDER DAY · SAN SALVADOR'),
     crear('h3', 'registro-titulo', 'Elegí tu butaca y mirá la cancha desde ahí'),
-    pasos, colores, campo, entrar
+    contexto, pasos, colores, campo, entrar
   );
   if (nombreActual) {
     const c = crear('button', 'registro-cerrar', 'Cancelar');
