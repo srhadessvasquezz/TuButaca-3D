@@ -235,6 +235,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .toasts { left: 20px; transform: none; bottom: 20px; }
 }
 
+/* ============ Celular: pantalla dividida (estadio arriba, menú abajo) ============ */
+@media (max-width: 899px) {
+  #escena { bottom: auto; height: 42dvh; }
+  .panel { top: 42dvh; max-height: none; }
+  .panel.plegado { transform: none; }
+  .asa { display: none; }
+  .panel-cuerpo { padding-top: 12px; }
+  .mini { max-width: 190px; margin: 0 auto; }
+  .contadores { top: auto; bottom: calc(58dvh + 8px); }
+  .toasts { bottom: calc(12px + var(--seg-abajo)); }
+}
+
 /* ============ Colores en el registro y aviso central ============ */
 .colores { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--borde); border-radius: var(--radio); background: var(--superficie); }
 .color-fila { display: flex; align-items: center; gap: 10px; font-size: 14px; }
@@ -251,3 +263,62 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .aviso-centro span { color: var(--texto-suave); font-size: 14px; }
 .aviso-centro.saliendo { opacity: 0; }
 .contexto { margin: 0; font-size: 13px; line-height: 1.45; color: var(--texto-suave); border-left: 3px solid var(--verde); padding-left: 10px; }
+
+/* ============ Portada v3 (agente branding) ============ */
+.registro { background:
+  radial-gradient(ellipse at 50% -10%, rgba(62,207,142,.28), transparent 60%),
+  radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px) 0 0 / 22px 22px, var(--fondo); place-items: start center; }
+.registro { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; align-content: start; padding: calc(18px + var(--seg-arriba)) 18px calc(24px + var(--seg-abajo)); }
+.registro-tarjeta.portada { width: min(100%, 460px); position: relative; inset: auto; height: auto; align-self: start; justify-content: flex-start; gap: 18px; margin: 0 auto; text-align: left; }
+.portada .campo, .portada .colores { text-align: left; }
+.portada-izq, .portada-der, .portada-detalles { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.portada-detalles { gap: 12px; font-size: 13px; }
+.portada-detalles .pasos li { font-size: 14px; }
+.portada .registro-logo { font-size: clamp(30px, 9vw, 44px); }
+.portada .registro-titulo { font-size: clamp(24px, 7vw, 34px); line-height: 1.12; letter-spacing: -.02em; }
+.portada .registro-titulo em { font-style: normal; color: var(--verde); text-shadow: var(--aura); }
+.portada .registro-etiqueta { background: transparent; color: var(--verde); border: 1px solid var(--verde); }
+.portada-visual { position: relative; display: flex; flex-direction: column; align-items: center; }
+.estadio-mini { width: 100%; max-width: 340px; height: auto; filter: drop-shadow(0 0 18px rgba(62,207,142,.25)); }
+.est-borde { fill: none; stroke: var(--borde); stroke-width: 1.5; }
+.est-cancha { fill: var(--verde-oscuro); stroke: var(--verde); stroke-width: 1; opacity: .9; }
+.est-linea { fill: none; stroke: var(--verde); stroke-width: 1; opacity: .5; }
+.bt.verde { fill: var(--libre); animation: bt-brillo 3.2s ease-in-out var(--d) infinite; }
+.bt.ambar { fill: var(--apartado); }
+.bt.gris { fill: var(--vendido); }
+@keyframes bt-brillo { 0%,100% { opacity: .35; } 50% { opacity: 1; } }
+.boleto { width: min(100%, 320px); margin-top: -34px; position: relative; background: var(--superficie); border: 1px solid var(--borde);
+  border-radius: 14px; box-shadow: var(--sombra); overflow: hidden; transform: rotate(-1.5deg); transition: border-color .3s, box-shadow .3s; }
+.portada-visual.listo .boleto { border-color: var(--verde); box-shadow: var(--sombra), var(--aura); }
+.boleto-cab { display: flex; justify-content: space-between; padding: 7px 14px; background: var(--verde); color: var(--verde-oscuro);
+  font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: .14em; }
+.boleto-cuerpo { display: flex; justify-content: space-between; gap: 10px; padding: 12px 14px; border-bottom: 2px dashed var(--borde); }
+.boleto-titular { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.boleto-titular small, .boleto-datos { font-family: var(--mono); font-size: 10px; letter-spacing: .1em; color: var(--texto-suave); }
+.boleto-nombre { font-size: 22px; letter-spacing: .02em; overflow-wrap: anywhere; color: var(--verde-claro); text-shadow: var(--aura); }
+.boleto-nombre.vacio { color: var(--gris-vendido); text-shadow: none; }
+.boleto-datos { display: flex; flex-direction: column; gap: 3px; text-align: right; white-space: nowrap; }
+.boleto-barras { height: 26px; margin: 8px 14px 10px; opacity: .6;
+  background: repeating-linear-gradient(90deg, var(--texto) 0 2px, transparent 2px 5px, var(--texto) 5px 6px, transparent 6px 10px); }
+.portada .campo { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; }
+.portada .entrada { font-size: 20px; padding: 14px 16px; }
+.btn-portada { font-size: 18px !important; min-height: 56px !important; font-weight: 700; box-shadow: var(--aura); }
+.btn-portada:not(:disabled) { animation: btn-pulso 2.6s ease-in-out infinite; }
+@keyframes btn-pulso { 0%,100% { box-shadow: 0 0 14px rgba(62,207,142,.3); } 50% { box-shadow: var(--aura), 0 0 40px rgba(62,207,142,.35); } }
+.portada > * { animation: portada-entra .5s ease both; }
+.portada > :nth-child(2) { animation-delay: .08s; } .portada > :nth-child(3) { animation-delay: .16s; }
+@keyframes portada-entra { from { opacity: 0; transform: translateY(10px); } }
+@media (min-width: 900px) {
+  .registro { place-items: center; }
+  .registro-tarjeta.portada { width: min(100%, 1020px); display: grid; grid-template-columns: 1.1fr 1fr; gap: 28px 56px; align-items: center; }
+  .portada-izq { grid-row: 1 / span 2; }
+  .portada .registro-titulo { font-size: 42px; }
+  .estadio-mini { max-width: 460px; }
+  .boleto { width: 340px; }
+  .portada .registro-cerrar { grid-column: 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .portada > *, .bt.verde, .btn-portada:not(:disabled) { animation: none !important; }
+  .bt.verde { opacity: .85; }
+  .boleto { transition: none; }
+}

@@ -184,6 +184,39 @@ export function crearUI(raiz, eventos = {}) {
   }).observe(marco);
 }
 
+/** Mini estadio SVG (gradería ovalada con butacas que parpadean) + boleto con el nombre en vivo. */
+function crearBoleto() {
+  const caja = crear('div', 'portada-visual');
+  let pts = '';
+  for (let anillo = 0; anillo < 3; anillo++) {
+    const rx = 150 - anillo * 20, ry = 78 - anillo * 11, n = 34 - anillo * 5;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const x = (180 + Math.cos(a) * rx).toFixed(1), y = (95 + Math.sin(a) * ry).toFixed(1);
+      const k = (i * 7 + anillo * 3) % 11;
+      const c = k === 0 ? 'ambar' : k < 4 ? 'gris' : 'verde';
+      pts += `<circle class="bt ${c}" style="--d:${(k * 0.37).toFixed(2)}s" cx="${x}" cy="${y}" r="3.3"/>`;
+    }
+  }
+  caja.innerHTML = `<svg class="estadio-mini" viewBox="0 0 360 190" aria-hidden="true">
+    <ellipse cx="180" cy="95" rx="166" ry="90" class="est-borde"/>
+    <rect x="124" y="64" width="112" height="62" rx="8" class="est-cancha"/>
+    <line x1="180" y1="64" x2="180" y2="126" class="est-linea"/><circle cx="180" cy="95" r="10" class="est-linea"/>${pts}</svg>`;
+  const boleto = crear('div', 'boleto');
+  const nombre = crear('b', 'boleto-nombre', 'TU NOMBRE');
+  const cab = crear('div', 'boleto-cab');
+  cab.append(crear('span', '', 'TUBUTACA 3D'), crear('span', '', 'ENTRADA'));
+  const cuerpo = crear('div', 'boleto-cuerpo');
+  const titular = crear('div', 'boleto-titular');
+  titular.append(crear('small', '', 'TITULAR'), nombre);
+  const datos = crear('div', 'boleto-datos');
+  datos.append(crear('span', '', 'ZONA · —'), crear('span', '', 'SECCIÓN · —'), crear('span', '', 'BUTACA · —'));
+  cuerpo.append(titular, datos);
+  boleto.append(cab, cuerpo, crear('div', 'boleto-barras'));
+  caja.append(boleto);
+  return { caja, nombre };
+}
+
 /**
  * Muestra la pantalla de registro a pantalla completa.
  * Recibe: nombreActual (string, opcional; si existe se puede cancelar).
@@ -229,7 +262,7 @@ export function pedirRegistro(nombreActual = '') {
   input.type = 'text';
   input.maxLength = 10;
   input.autocomplete = 'given-name';
-  input.placeholder = 'Tu nombre';
+  input.placeholder = 'Ej: Maria';
   input.value = nombreActual || '';
   const pie = crear('div', 'campo-pie');
   const error = crear('span', 'campo-error', '');
@@ -237,14 +270,19 @@ export function pedirRegistro(nombreActual = '') {
   const cuenta = crear('span', 'etiqueta-mono', '0/10');
   pie.append(error, cuenta);
   campo.append(crear('span', '', 'Tu nombre (1 a 10 caracteres)'), input, pie);
-  const entrar = crear('button', 'btn btn-pri', 'Entrar');
+  const entrar = crear('button', 'btn btn-pri btn-portada', 'Entrar al estadio');
   entrar.type = 'submit';
-  form.append(
-    logo,
-    crear('span', 'registro-etiqueta', 'BUILDER DAY · SAN SALVADOR'),
-    crear('h3', 'registro-titulo', 'Elegí tu butaca y mirá la cancha desde ahí'),
-    contexto, pasos, colores, campo, entrar
-  );
+  form.classList.add('portada');
+  const boleto = crearBoleto();
+  const izq = crear('div', 'portada-izq');
+  const gancho = crear('h3', 'registro-titulo');
+  gancho.innerHTML = 'Reservá tu butaca <em>en vivo</em> y mirá la cancha desde tu asiento';
+  izq.append(logo, crear('span', 'registro-etiqueta', 'BUILDER DAY · SAN SALVADOR'), gancho, boleto.caja);
+  const der = crear('div', 'portada-der');
+  const detalles = crear('div', 'portada-detalles');
+  detalles.append(crear('span', 'etiqueta-mono', 'Cómo funciona'), pasos, colores, contexto);
+  der.append(campo, entrar);
+  form.append(izq, der, detalles);
   if (nombreActual) {
     const c = crear('button', 'registro-cerrar', 'Cancelar');
     c.type = 'button';
@@ -256,7 +294,13 @@ export function pedirRegistro(nombreActual = '') {
   el.registro = fondo;
 
   const valido = () => { const v = input.value.trim(); return v.length >= 1 && v.length <= 10; };
-  const actualizar = () => { cuenta.textContent = `${input.value.length}/10`; error.textContent = ''; };
+  const actualizar = () => {
+    cuenta.textContent = `${input.value.length}/10`; error.textContent = '';
+    const v = input.value.trim();
+    boleto.nombre.textContent = v ? v.toUpperCase() : 'TU NOMBRE';
+    boleto.nombre.classList.toggle('vacio', !v);
+    boleto.caja.classList.toggle('listo', !!v);
+  };
   input.addEventListener('input', actualizar);
   actualizar();
 
@@ -271,7 +315,7 @@ export function pedirRegistro(nombreActual = '') {
     catch { res = { ok: false, error: 'red' }; }
     if (res && res.ok) { cerrarRegistro(); return; }
     entrar.disabled = false;
-    entrar.textContent = 'Entrar';
+    entrar.textContent = 'Entrar al estadio';
     error.textContent = res && res.error === 'nombre' ? 'Usá de 1 a 10 caracteres' : 'No se pudo registrar, probá de nuevo';
   });
   setTimeout(() => input.focus(), 50);
@@ -449,7 +493,8 @@ export function modoPOV(activo) {
   if (!el.volver) return;
   el.volver.hidden = !activo;
   el.raiz.classList.toggle('en-pov', !!activo);
-  el.panel.classList.toggle('plegado', !!activo);
+  // El menú queda siempre visible: en celular el estadio va arriba y el menú abajo.
+  if (window.innerWidth >= 900) el.panel.classList.toggle('plegado', !!activo);
 }
 
 // ---------- Internos ----------
