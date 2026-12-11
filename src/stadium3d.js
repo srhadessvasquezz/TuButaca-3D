@@ -21,10 +21,10 @@
  * Funciones públicas (ver docs/CONTRATO.md):
  *   crearEstadio(contenedor, opciones), pintarButacas(butacas),
  *   verDesde(id), vistaGeneral(), posicionButaca(zona, fila, col),
- *   idDe(zona, fila, col), ubicacionDe(id)
+ *   idDe(zona, fila, col), ubicacionDe(id), enfocarSeccion(zonaId, seccionId)
  */
 import * as THREE from 'three';
-import { ZONAS, FILAS } from './zonas.js';
+import { ZONAS, FILAS, seccionesDe } from './zonas.js';
 
 // ---------- Medidas ----------
 const RADIO_X = 60;          // radio del óvalo en x para la fila 0
@@ -127,6 +127,10 @@ let mallas = [];          // un InstancedMesh por zona (mismo orden que ZONAS)
 let halo, rayo;           // marcador de la butaca elegida
 let alTocar = null;
 let modo = 'general';     // 'general' | 'pov'
+let base = [];            // color de estado por zona (Float32Array rgb por butaca)
+let foco = null;          // sección resaltada: { zi, desde, hasta } o null
+let contorno = null;      // grupo con la franja verde de la sección
+const centroOrbita = new THREE.Vector3(); // punto al que mira la vista general
 
 // Órbita de la vista general.
 const orbita = { theta: 0.6, phi: 0.95, dist: 190 };
@@ -280,6 +284,8 @@ function construirButacas() {
       m.setMatrixAt(i, tmp.matrix);
       m.setColorAt(i, COLORES.vendido);
     }
+    base[zi] = new Float32Array(z.total * 3);
+    for (let i = 0; i < z.total; i++) COLORES.vendido.toArray(base[zi], i * 3);
     m.instanceMatrix.needsUpdate = true;
     m.instanceColor.needsUpdate = true;
     m.computeBoundingSphere();
@@ -329,10 +335,101 @@ export function pintarButacas(butacas) {
     if (!u) continue;
     const zi = indiceZona(u.zona);
     const color = b.mine ? COLORES.mine : (COLORES[b.status] || COLORES.vendido);
-    mallas[zi].setColorAt(u.fila * ZONAS[zi].columnas + u.col, color);
+    const i = u.fila * ZONAS[zi].columnas + u.col;
+    color.toArray(base[zi], i * 3);   // se guarda el estado real
+    aplicarColor(zi, i);              // y se pinta respetando el resalte
     tocadas.add(zi);
   }
   for (const zi of tocadas) mallas[zi].instanceColor.needsUpdate = true;
+}
+
+const _c = new THREE.Color();
+// Pinta una butaca: color de estado, o atenuado (70 % hacia el fondo) si hay
+// una sección resaltada y la butaca no pertenece a ella.
+function aplicarColor(zi, i) {
+  _c.fromArray(base[zi], i * 3);
+  if (foco) {
+    const col = i % ZONAS[zi].columnas;
+    if (zi !== foco.zi || col < foco.desde || col >= foco.hasta) _c.lerp(COLORES.fondo, 0.7);
+  }
+  mallas[zi].setColorAt(i, _c);
+}
+
+/**
+ * enfocarSeccion(zonaId, seccionId) — resalta una sección del estadio.
+ * Recibe la letra de zona y el id de sección (ej. 'E3', de seccionesDe). Las
+ * butacas de otras secciones se atenúan, la sección conserva sus colores y se
+ * dibuja una franja verde con aura en su borde. En vista general la cámara se
+ * acerca (suave) para mirarla de frente y algo desde arriba; en POV no se
+ * mueve la cámara. enfocarSeccion(null) quita el resalte y vuelve a la órbita
+ * general. No devuelve nada.
+ */
+export function enfocarSeccion(zonaId, seccionId) {
+  if (!mallas.length) return;
+  if (contorno) { scene.remove(contorno); contorno.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); contorno = null; }
+  const sec = zonaId ? seccionesDe(zonaId).find((x) => x.id === seccionId) : null;
+  foco = sec ? { zi: indiceZona(sec.zona), desde: sec.desde, hasta: sec.hasta } : null;
+  for (let zi = 0; zi < mallas.length; zi++) {
+    for (let i = 0; i < ZONAS[zi].total; i++) aplicarColor(zi, i);
+    mallas[zi].instanceColor.needsUpdate = true;
+  }
+  if (!sec) {
+    centroOrbita.set(0, 0, 0);
+    if (modo === 'general') { orbita.phi = 0.95; orbita.dist = 190; }
+    return;
+  }
+  const z = ZONAS[foco.zi];
+  // Ángulos de los bordes de la sección (columnas -> grados de la zona).
+  const span = z.hasta - z.desde - 2 * PASILLO;
+  const ang = (c) => THREE.MathUtils.degToRad(z.desde + PASILLO + (c / z.columnas) * span);
+  const a0 = ang(sec.desde), a1 = ang(sec.hasta);
+  const pt = (a, r, dy) => new THREE.Vector3((RADIO_X + r * PASO_FILA) * Math.cos(a), r * ALTO_FILA + 0.2 + dy, -(RADIO_Z + r * PASO_FILA) * Math.sin(a));
+  const N = 24, rIn = -0.5, rOut = FILAS - 0.5;
+  const borde = (dy) => {
+    const v = [];
+    for (let i = 0; i <= N; i++) v.push(pt(a0 + (a1 - a0) * (i / N), rIn, dy));
+    for (let i = 0; i <= N; i++) v.push(pt(a1, rIn + (rOut - rIn) * (i / N), dy));
+    for (let i = 0; i <= N; i++) v.push(pt(a1 + (a0 - a1) * (i / N), rOut, dy));
+    for (let i = 0; i <= N; i++) v.push(pt(a0, rOut + (rIn - rOut) * (i / N), dy));
+    return v;
+  };
+  contorno = new THREE.Group();
+  const matL = (op) => new THREE.LineBasicMaterial({ color: COLORES.verde, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending });
+  // Línea principal y dos paralelas más tenues (aura) para dar grosor.
+  for (const [dy, op] of [[0.35, 1], [0.7, 0.55], [0.0, 0.55], [1.1, 0.25]]) {
+    contorno.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(borde(dy)), matL(op)));
+  }
+  // Velo verde translúcido sobre la gradería de la sección.
+  const pos = [], idx = [];
+  const R = 12;
+  for (let r = 0; r <= R; r++) for (let i = 0; i <= N; i++) {
+    const p = pt(a0 + (a1 - a0) * (i / N), rIn + (rOut - rIn) * (r / R), 0.5);
+    pos.push(p.x, p.y, p.z);
+  }
+  for (let r = 0; r < R; r++) for (let i = 0; i < N; i++) {
+    const a = r * (N + 1) + i, b = a + N + 1;
+    idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  const velo = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: COLORES.verde, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+  velo.name = 'velo';
+  contorno.add(velo);
+  scene.add(contorno);
+
+  if (modo !== 'general') return;
+  // Cámara: centro de la sección, mirándola desde la cancha y algo arriba.
+  const centro = pt((a0 + a1) / 2, FILAS / 2, 0);
+  const izq = pt(a0, FILAS / 2, 0), der = pt(a1, FILAS / 2, 0);
+  const ancho = Math.max(izq.distanceTo(der), 2 * FILAS * PASO_FILA * 0.6);
+  const aspect = camera.aspect || 1;
+  const tanV = Math.tan(THREE.MathUtils.degToRad(25));
+  const dist = Math.max((ancho * 0.62) / (tanV * aspect), (FILAS * PASO_FILA * 1.1) / tanV * 0.6);
+  centroOrbita.copy(centro);
+  orbita.theta = Math.atan2(-centro.x, -centro.z);
+  orbita.phi = 1.0;
+  orbita.dist = THREE.MathUtils.clamp(dist, 25, 320);
 }
 
 // ---------- Cámaras ----------
@@ -391,8 +488,8 @@ function cuadro(t) {
     destinoMira = pov.ojo.clone().add(direccionPov().multiplyScalar(20));
     fov = pov.fov;
   } else {
-    destinoPos = posicionOrbita();
-    destinoMira = new THREE.Vector3(0, 0, 0);
+    destinoPos = posicionOrbita().add(centroOrbita);
+    destinoMira = centroOrbita.clone();
     fov = 50;
   }
   camPos.lerp(destinoPos, 0.12);
@@ -403,6 +500,7 @@ function cuadro(t) {
     camera.fov += (fov - camera.fov) * 0.2;
     camera.updateProjectionMatrix();
   }
+  if (contorno) contorno.getObjectByName('velo').material.opacity = 0.1 + 0.06 * Math.sin((t || 0) / 300);
   if (halo.visible) {
     const k = 1 + 0.15 * Math.sin((t || 0) / 250);
     halo.children[0].scale.set(k, k, 1);
@@ -437,7 +535,7 @@ function instalarControles(el) {
   };
   const zoom = (factor) => {
     if (modo === 'pov') pov.fov = THREE.MathUtils.clamp(pov.fov * factor, 25, 85);
-    else orbita.dist = THREE.MathUtils.clamp(orbita.dist * factor, 50, 320);
+    else orbita.dist = THREE.MathUtils.clamp(orbita.dist * factor, 20, 320);
   };
   const distancia = () => {
     const [a, b] = [...punteros.values()];

@@ -1,36 +1,38 @@
 /**
- * ui.js — La interfaz encima del 3D.
+ * ui.js — La interfaz encima del 3D (v2).
  *
- * Arma la barra superior (logo, ciudad, selector de las 8 zonas, botón
- * "Volver al estadio"), el panel con el mapa 2D de la zona (abajo y
- * deslizable en celular, a la derecha en PC), la ventana para escribir el
- * nombre (máx. 10 caracteres), las tarjetas con la cuenta regresiva del
- * apartado y los avisos cortos.
+ * Arma: pantalla de registro (nombre, 1–10 caracteres), barra superior (logo,
+ * usuario, "Volver al estadio"), un panel con el mini mapa SVG del estadio
+ * (8 zonas partidas en secciones tocables) y el mapa 2D de UNA sección
+ * (36 filas × ~25 columnas) que llena el ancho sin scroll horizontal.
+ * El panel es hoja inferior en celular y lateral en PC (≥ 900 px), y se pliega.
  *
- * El mapa se dibuja en un <canvas> (hasta 7,200 butacas por zona).
- * Fila 0 abajo, junto a la franja "CANCHA". Colores leídos de las variables CSS.
- *
- * Funciones públicas (ver docs/CONTRATO.md):
- *   crearUI(raiz, eventos), mostrarZona(zona, butacas), actualizarButaca(butaca),
- *   pedirNombre(butaca), mostrarContador(butaca), avisar(texto, tipo), modoPOV(activo)
+ * Funciones públicas (ver docs/CONTRATO.md, "Versión 2"):
+ *   crearUI(raiz, eventos), pedirRegistro(nombreActual), mostrarUsuario(nombre),
+ *   mostrarSeccion(zonaId, seccionId, butacas), confirmarApartado(butaca, nombre),
+ *   actualizarButaca(butaca), mostrarContador(butaca), avisar(texto, tipo), modoPOV(activo)
  */
-import { ZONAS, FILAS, zonaPorId } from './zonas.js';
+import { ZONAS, FILAS, zonaPorId, seccionesDe, seccionDe } from './zonas.js';
 
 // ---------- Estado interno ----------
 let ev = {};               // callbacks recibidos en crearUI
-let el = {};               // referencias a elementos del DOM
-let zonaActual = null;     // objeto zona de zonas.js
+let el = {};               // referencias al DOM
+let zonaActual = null;     // zona visible en el mapa 2D
+let seccionActual = null;  // sección visible { id, zona, numero, desde, hasta }
 let butacasPorId = new Map();
-let rejilla = [];          // rejilla[fila * columnas + col] = id (o 0)
+let rejilla = [];          // rejilla[fila * cols + (col - desde)] = id (o 0)
 let seleccion = null;      // id de la butaca tocada
-let tam = 10;              // tamaño de cada celda en px CSS
-const ALTO_CANCHA = 26;    // alto de la franja "CANCHA" en px CSS
-const MARGEN = 6;
+let celda = 12;            // lado de cada celda en px CSS
+let nombreUsuario = '';
+const GUTTER = 22;         // ancho para los números de fila
+const ALTO_CANCHA = 24;    // alto de la franja "CANCHA"
+const SEP = 2;             // separación entre butacas
 const contadores = new Map(); // id → { tarjeta, intervalo }
+const NS = 'http://www.w3.org/2000/svg';
 
 // ---------- Utilidades ----------
 
-/** Crea un elemento con clase y texto opcional. */
+/** Crea un elemento HTML con clase y texto opcional. */
 function crear(tag, clase, texto) {
   const n = document.createElement(tag);
   if (clase) n.className = clase;
@@ -38,23 +40,30 @@ function crear(tag, clase, texto) {
   return n;
 }
 
+/** Crea un elemento SVG con atributos. */
+function svg(tag, attrs = {}) {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  return n;
+}
+
 /** Lee una variable CSS de :root resolviendo var(--x) anidados. */
 function colorCSS(nombre) {
-  let v = getComputedStyle(document.documentElement).getPropertyValue(nombre).trim();
+  const cs = getComputedStyle(document.documentElement);
+  let v = cs.getPropertyValue(nombre).trim();
   let vueltas = 0;
   while (v.startsWith('var(') && vueltas++ < 5) {
-    const interno = v.slice(4, v.indexOf(')')).split(',')[0].trim();
-    v = getComputedStyle(document.documentElement).getPropertyValue(interno).trim();
+    v = cs.getPropertyValue(v.slice(4, v.indexOf(')')).split(',')[0].trim()).trim();
   }
   return v || '#888';
 }
 
-// Paleta en caché (se relee en cada dibujo completo para no consultar CSS 7,200 veces)
-let pal = null;
+let pal = null; // paleta en caché
+/** Devuelve los colores del mapa leídos de las variables CSS. */
 function paleta() {
   if (!pal) {
-    pal = {};
-    for (const n of ['libre', 'apartado', 'vendido', 'mia', 'superficie', 'texto', 'verde', 'borde']) pal[n] = colorCSS('--' + n);
+    pal = { mono: colorCSS('--mono') };
+    for (const n of ['libre', 'apartado', 'vendido', 'mia', 'superficie', 'texto', 'texto-suave', 'verde', 'borde']) pal[n] = colorCSS('--' + n);
   }
   return pal;
 }
@@ -69,18 +78,20 @@ function colorDe(b) {
   return p.libre;
 }
 
-/** Texto "Zona A · Fila 3 · Col 40" para una butaca. */
+/** Texto "Sección E3 · Fila 5 · Asiento 12" para una butaca. */
 function describir(b) {
-  const z = zonaPorId(b.zone);
-  return `${z ? z.nombre : 'Zona'} (${b.zone}) · Fila ${b.row + 1} · Col ${b.col + 1}`;
+  const s = seccionDe(b.zone, b.col);
+  const asiento = s ? b.col - s.desde + 1 : b.col + 1;
+  return `Sección ${s ? s.id : b.zone} · Fila ${b.row + 1} · Asiento ${asiento}`;
 }
 
 // ---------- API pública ----------
 
 /**
  * Arma toda la interfaz dentro de `raiz` (#ui).
- * Recibe: raiz (HTMLElement) y eventos { alElegirZona(zonaId), alTocarButaca(id),
- *   alReservar(id, nombre), alConfirmar(id), alVolver() }.
+ * Recibe: raiz (HTMLElement) y eventos { alRegistrar(nombre)→Promise<{ok,error?}>,
+ *   alElegirSeccion(zonaId, seccionId), alTocarButaca(id), alReservar(id),
+ *   alConfirmar(id), alVolver() }.
  * Devuelve: nada.
  */
 export function crearUI(raiz, eventos = {}) {
@@ -89,38 +100,48 @@ export function crearUI(raiz, eventos = {}) {
 
   // Barra superior
   const barra = crear('header', 'barra');
-  const marca = crear('div', 'marca');
   const logo = crear('h1', 'logo');
   logo.innerHTML = 'TuButaca <b>3D</b>';
-  marca.append(logo, crear('span', 'etiqueta-mono', 'SAN SALVADOR'));
+  const usuario = crear('div', 'usuario');
+  usuario.hidden = true;
+  usuario.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg>';
+  const usuarioNombre = crear('span', 'usuario-nombre');
+  const cambiar = crear('button', 'usuario-cambiar', 'cambiar');
+  cambiar.type = 'button';
+  cambiar.addEventListener('click', () => pedirRegistro(nombreUsuario));
+  usuario.append(usuarioNombre, cambiar);
   const volver = crear('button', 'btn btn-volver', '← Volver al estadio');
   volver.type = 'button';
   volver.hidden = true;
   volver.addEventListener('click', () => ev.alVolver && ev.alVolver());
-  marca.append(volver);
+  barra.append(logo, usuario, volver);
 
-  const chips = crear('nav', 'chips');
-  chips.setAttribute('aria-label', 'Zonas');
-  for (const z of ZONAS) {
-    const c = crear('button', 'chip');
-    c.type = 'button';
-    c.dataset.zona = z.id;
-    c.append(crear('span', 'chip-letra', z.id), crear('span', 'chip-nombre', z.nombre));
-    c.addEventListener('click', () => ev.alElegirZona && ev.alElegirZona(z.id));
-    chips.append(c);
-  }
-  barra.append(marca, chips);
-
-  // Panel del mapa
+  // Panel
   const panel = crear('section', 'panel');
-  panel.hidden = true;
   const asa = crear('button', 'asa');
   asa.type = 'button';
   asa.setAttribute('aria-label', 'Mostrar u ocultar el mapa');
-  const cab = crear('div', 'panel-cab');
-  const titulo = crear('h2', 'panel-titulo', 'Elegí una zona');
-  const sub = crear('span', 'etiqueta-mono', '');
-  cab.append(titulo, sub);
+  const cuerpo = crear('div', 'panel-cuerpo');
+
+  const miniWrap = crear('div', 'mini-wrap');
+  const mini = construirMiniMapa();
+  const miniPie = crear('div', 'mini-pie');
+  miniPie.innerHTML = '<span class="etiqueta-mono">Tocá una sección del estadio</span>';
+  miniWrap.append(mini, miniPie);
+
+  const seccion = crear('div', 'seccion');
+  seccion.hidden = true;
+  const cab = crear('div', 'sec-cab');
+  const titulo = crear('h2', 'sec-titulo');
+  const libres = crear('span', 'libres', '0 libres');
+  cab.append(titulo, libres);
+  const nav = crear('div', 'sec-nav');
+  const ant = crear('button', 'btn btn-sec', '‹ Sección anterior');
+  const sig = crear('button', 'btn btn-sec', 'Siguiente ›');
+  ant.type = sig.type = 'button';
+  ant.addEventListener('click', () => moverSeccion(-1));
+  sig.addEventListener('click', () => moverSeccion(1));
+  nav.append(ant, sig);
   const leyenda = crear('div', 'leyenda');
   for (const [clase, txt] of [['libre', 'Libre'], ['apartado', 'Apartado'], ['vendido', 'Vendido'], ['mia', 'Mía']]) {
     const it = crear('span', 'ley');
@@ -130,147 +151,194 @@ export function crearUI(raiz, eventos = {}) {
   const marco = crear('div', 'mapa-marco');
   const lienzo = crear('canvas', 'mapa');
   marco.append(lienzo);
-  panel.append(asa, cab, leyenda, marco);
+  seccion.append(cab, nav, leyenda, marco);
 
-  // Capas: contadores, toasts, modal
+  cuerpo.append(miniWrap, seccion);
+  panel.append(asa, cuerpo);
+
   const pilaContadores = crear('div', 'contadores');
   const toasts = crear('div', 'toasts');
   toasts.setAttribute('aria-live', 'polite');
 
   raiz.append(barra, panel, pilaContadores, toasts);
-  el = { raiz, barra, chips, volver, panel, asa, titulo, sub, marco, lienzo, pilaContadores, toasts };
+  el = { raiz, barra, usuario, usuarioNombre, volver, panel, asa, mini, miniPie, seccion, titulo, libres, ant, sig, marco, lienzo, pilaContadores, toasts };
 
-  // Tocar butaca (click no se dispara si el dedo hizo scroll)
   lienzo.addEventListener('click', alClicMapa);
-
-  // Panel deslizable: tocar el asa alterna; arrastrar hacia abajo/arriba también
-  let y0 = null;
-  let arrastro = false;
-  asa.addEventListener('click', () => {
-    if (arrastro) { arrastro = false; return; }
-    panel.classList.toggle('plegado');
-  });
-  asa.addEventListener('pointerdown', (e) => { y0 = e.clientY; arrastro = false; });
-  window.addEventListener('pointerup', (e) => {
-    if (y0 == null) return;
-    const dy = e.clientY - y0;
-    y0 = null;
-    if (dy > 30) { panel.classList.add('plegado'); arrastro = true; }
-    else if (dy < -30) { panel.classList.remove('plegado'); arrastro = true; }
-  });
-
-  window.addEventListener('resize', () => { if (zonaActual) dibujarTodo(); });
+  asa.addEventListener('click', () => panel.classList.toggle('plegado'));
+  // Redibujar si cambia el ancho disponible (giro de pantalla, panel plegado/abierto)
+  if (window.ResizeObserver) new ResizeObserver(() => { if (seccionActual) dibujarTodo(); }).observe(marco);
 }
 
 /**
- * Dibuja el mapa 2D de una zona.
- * Recibe: zonaId ('A'..'H') y butacas (array de Butaca del contrato).
+ * Muestra la pantalla de registro a pantalla completa.
+ * Recibe: nombreActual (string, opcional; si existe se puede cancelar).
+ * Al pulsar "Entrar" llama a alRegistrar(nombre); si ok se cierra, si no muestra el error.
  * Devuelve: nada.
  */
-export function mostrarZona(zonaId, butacas = []) {
-  zonaActual = zonaPorId(zonaId);
-  if (!zonaActual || !el.panel) return;
-  butacasPorId = new Map();
-  rejilla = new Array(FILAS * zonaActual.columnas).fill(0);
-  for (const b of butacas) {
-    butacasPorId.set(b.id, b);
-    if (b.row >= 0 && b.row < FILAS && b.col >= 0 && b.col < zonaActual.columnas) {
-      rejilla[b.row * zonaActual.columnas + b.col] = b.id;
-    }
-  }
-  seleccion = null;
-  for (const c of el.chips.children) c.classList.toggle('activo', c.dataset.zona === zonaId);
-  el.titulo.textContent = `${zonaActual.nombre}`;
-  el.sub.textContent = `ZONA ${zonaActual.id} · ${butacas.length.toLocaleString('es')} BUTACAS`;
-  el.panel.hidden = false;
-  el.panel.classList.remove('plegado');
-  dibujarTodo();
-  el.marco.scrollLeft = (el.marco.scrollWidth - el.marco.clientWidth) / 2;
-  el.marco.scrollTop = el.marco.scrollHeight;
-}
-
-/**
- * Repinta una butaca en el mapa (si es de la zona visible) y actualiza su contador.
- * Recibe: butaca (objeto Butaca). Devuelve: nada.
- */
-export function actualizarButaca(b) {
-  if (!b) return;
-  // Contador: si ya no está apartada, cerrar la tarjeta
-  const cont = contadores.get(b.id);
-  if (cont && b.status !== 'apartado') {
-    if (b.status === 'vendido' && b.mine) avisar('¡Butaca confirmada!', 'ok');
-    cerrarContador(b.id);
-  }
-  if (!zonaActual || b.zone !== zonaActual.id) return;
-  const previa = butacasPorId.get(b.id);
-  butacasPorId.set(b.id, previa ? { ...previa, ...b } : b);
-  if (b.row >= 0 && b.row < FILAS && b.col >= 0 && b.col < zonaActual.columnas) {
-    rejilla[b.row * zonaActual.columnas + b.col] = b.id;
-    pintarCelda(b.row, b.col);
-  }
-}
-
-/**
- * Abre la ventana para escribir el nombre (máx. 10 caracteres).
- * Recibe: butaca. Al apartar llama a alReservar(id, nombre). Devuelve: nada.
- */
-export function pedirNombre(b) {
-  cerrarModal();
-  const fondo = crear('div', 'modal-fondo');
-  const caja = crear('form', 'modal');
-  caja.setAttribute('role', 'dialog');
-  caja.setAttribute('aria-modal', 'true');
-  const h = crear('h3', 'modal-titulo', 'Apartá tu butaca');
-  const info = crear('p', 'etiqueta-mono modal-info', describir(b).toUpperCase());
-  const lab = crear('label', 'campo');
-  const span = crear('span', '', 'Tu nombre');
+export function pedirRegistro(nombreActual = '') {
+  if (!el.raiz) return;
+  cerrarRegistro();
+  const fondo = crear('div', 'registro');
+  const form = crear('form', 'registro-tarjeta');
+  form.noValidate = true;
+  const logo = crear('h2', 'registro-logo');
+  logo.innerHTML = 'TuButaca <b>3D</b>';
+  const pasos = crear('ol', 'pasos');
+  [
+    'Escribí tu nombre',
+    'Elegí zona y sección',
+    'Tocá una butaca verde y confirmá en 2 min · máx. 2',
+  ].forEach((t, i) => {
+    const li = crear('li');
+    li.append(crear('span', 'num', String(i + 1)), crear('span', '', t));
+    pasos.append(li);
+  });
+  const campo = crear('label', 'campo');
   const input = crear('input', 'entrada');
   input.type = 'text';
   input.maxLength = 10;
   input.autocomplete = 'given-name';
-  input.placeholder = 'Ej. Ana';
-  input.required = true;
+  input.placeholder = 'Tu nombre';
+  input.value = nombreActual || '';
   const pie = crear('div', 'campo-pie');
   const error = crear('span', 'campo-error', '');
+  error.setAttribute('role', 'alert');
   const cuenta = crear('span', 'etiqueta-mono', '0/10');
   pie.append(error, cuenta);
-  lab.append(span, input, pie);
-  const botones = crear('div', 'modal-botones');
-  const cancelar = crear('button', 'btn btn-sec', 'Cancelar');
-  cancelar.type = 'button';
-  const apartar = crear('button', 'btn btn-pri', 'Apartar');
-  apartar.type = 'submit';
-  apartar.disabled = true;
-  botones.append(cancelar, apartar);
-  caja.append(h, info, lab, botones);
-  fondo.append(caja);
+  campo.append(crear('span', '', 'Tu nombre (1 a 10 caracteres)'), input, pie);
+  const entrar = crear('button', 'btn btn-pri', 'Entrar');
+  entrar.type = 'submit';
+  form.append(
+    logo,
+    crear('span', 'registro-etiqueta', 'BUILDER DAY · SAN SALVADOR'),
+    crear('h3', 'registro-titulo', 'Elegí tu butaca y mirá la cancha desde ahí'),
+    pasos, campo, entrar
+  );
+  if (nombreActual) {
+    const c = crear('button', 'registro-cerrar', 'Cancelar');
+    c.type = 'button';
+    c.addEventListener('click', cerrarRegistro);
+    form.append(c);
+  }
+  fondo.append(form);
   el.raiz.append(fondo);
-  el.modal = fondo;
+  el.registro = fondo;
 
-  const validar = () => {
-    const v = input.value.trim();
-    cuenta.textContent = `${input.value.length}/10`;
-    const ok = v.length > 0 && v.length <= 10;
-    apartar.disabled = !ok;
-    error.textContent = input.value.length > 0 && !ok ? 'Escribí un nombre' : '';
-    return ok;
-  };
-  input.addEventListener('input', validar);
-  cancelar.addEventListener('click', cerrarModal);
-  fondo.addEventListener('click', (e) => { if (e.target === fondo) cerrarModal(); });
-  caja.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarModal(); });
-  caja.addEventListener('submit', (e) => {
+  const valido = () => { const v = input.value.trim(); return v.length >= 1 && v.length <= 10; };
+  const actualizar = () => { cuenta.textContent = `${input.value.length}/10`; error.textContent = ''; };
+  input.addEventListener('input', actualizar);
+  actualizar();
+
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!validar()) { error.textContent = 'Escribí un nombre (máx. 10)'; return; }
-    const nombre = input.value.trim().slice(0, 10);
-    cerrarModal();
-    if (ev.alReservar) ev.alReservar(b.id, nombre);
+    if (entrar.disabled) return;
+    if (!valido()) { error.textContent = 'Usá de 1 a 10 caracteres'; input.focus(); return; }
+    entrar.disabled = true;
+    entrar.textContent = 'Registrando…';
+    let res;
+    try { res = ev.alRegistrar ? await ev.alRegistrar(input.value.trim()) : { ok: true }; }
+    catch { res = { ok: false, error: 'red' }; }
+    if (res && res.ok) { cerrarRegistro(); return; }
+    entrar.disabled = false;
+    entrar.textContent = 'Entrar';
+    error.textContent = res && res.error === 'nombre' ? 'Usá de 1 a 10 caracteres' : 'No se pudo registrar, probá de nuevo';
   });
   setTimeout(() => input.focus(), 50);
 }
 
 /**
- * Muestra una tarjeta con la cuenta regresiva del apartado (mm:ss) y el botón "Confirmar".
+ * Muestra el nombre registrado en la barra (con la opción "cambiar").
+ * Recibe: nombre (string). Devuelve: nada.
+ */
+export function mostrarUsuario(nombre) {
+  nombreUsuario = nombre || '';
+  if (!el.usuario) return;
+  el.usuarioNombre.textContent = nombreUsuario;
+  el.usuario.hidden = !nombreUsuario;
+}
+
+/**
+ * Dibuja el mapa 2D de UNA sección.
+ * Recibe: zonaId ('A'..'H'), seccionId ('E3') y butacas (todas las de la zona;
+ * se filtran por las columnas de la sección). Devuelve: nada.
+ */
+export function mostrarSeccion(zonaId, seccionId, butacas = []) {
+  const zona = zonaPorId(zonaId);
+  const sec = seccionesDe(zonaId).find((s) => s.id === seccionId);
+  if (!zona || !sec || !el.panel) return;
+  zonaActual = zona;
+  seccionActual = sec;
+  const cols = sec.hasta - sec.desde;
+  butacasPorId = new Map();
+  rejilla = new Array(FILAS * cols).fill(0);
+  for (const b of butacas) {
+    if (b.col < sec.desde || b.col >= sec.hasta || b.row < 0 || b.row >= FILAS) continue;
+    butacasPorId.set(b.id, b);
+    rejilla[b.row * cols + (b.col - sec.desde)] = b.id;
+  }
+  seleccion = null;
+  marcarActiva(zonaId, seccionId);
+  el.titulo.textContent = `Zona ${zona.id} · ${zona.nombre} — Sección ${sec.id}`;
+  const lista = seccionesDe(zonaId);
+  const i = lista.findIndex((s) => s.id === seccionId);
+  el.ant.disabled = i <= 0;
+  el.sig.disabled = i >= lista.length - 1;
+  el.seccion.hidden = false;
+  el.panel.classList.remove('plegado');
+  actualizarLibres();
+  dibujarTodo();
+}
+
+/**
+ * Repinta una butaca en el mapa (si está en la sección visible), actualiza el
+ * contador de libres y cierra su tarjeta de cuenta regresiva si ya no está apartada.
+ * Recibe: butaca (objeto Butaca). Devuelve: nada.
+ */
+export function actualizarButaca(b) {
+  if (!b) return;
+  const cont = contadores.get(b.id);
+  if (cont && b.status !== 'apartado') {
+    if (b.status === 'vendido' && b.mine) avisar('¡Butaca confirmada!', 'ok');
+    cerrarContador(b.id);
+  }
+  if (!seccionActual || b.zone !== seccionActual.zona) return;
+  if (b.col < seccionActual.desde || b.col >= seccionActual.hasta) return;
+  const previa = butacasPorId.get(b.id);
+  butacasPorId.set(b.id, previa ? { ...previa, ...b } : b);
+  rejilla[b.row * (seccionActual.hasta - seccionActual.desde) + (b.col - seccionActual.desde)] = b.id;
+  pintarCelda(b.row, b.col - seccionActual.desde);
+  actualizarLibres();
+}
+
+/**
+ * Ventana corta para confirmar el apartado.
+ * Recibe: butaca y nombre registrado. "Apartar" llama a alReservar(id). Devuelve: nada.
+ */
+export function confirmarApartado(b, nombre) {
+  cerrarModal();
+  const fondo = crear('div', 'modal-fondo');
+  const caja = crear('div', 'modal');
+  caja.setAttribute('role', 'dialog');
+  caja.setAttribute('aria-modal', 'true');
+  const texto = crear('p', 'modal-texto');
+  texto.append(`Apartar `, crear('strong', '', `Sección ${(seccionDe(b.zone, b.col) || { id: b.zone }).id} · Fila ${b.row + 1} · Asiento ${asientoDe(b)}`), ' a nombre de ', crear('strong', 'nombre', nombre || ''));
+  const botones = crear('div', 'modal-botones');
+  const cancelar = crear('button', 'btn btn-sec', 'Cancelar');
+  const apartar = crear('button', 'btn btn-pri', 'Apartar');
+  cancelar.type = apartar.type = 'button';
+  botones.append(cancelar, apartar);
+  caja.append(crear('h3', 'modal-titulo', 'Apartá tu butaca'), texto, botones);
+  fondo.append(caja);
+  el.raiz.append(fondo);
+  el.modal = fondo;
+  cancelar.addEventListener('click', cerrarModal);
+  fondo.addEventListener('click', (e) => { if (e.target === fondo) cerrarModal(); });
+  apartar.addEventListener('click', () => { cerrarModal(); if (ev.alReservar) ev.alReservar(b.id); });
+  apartar.focus();
+}
+
+/**
+ * Tarjeta con cuenta regresiva (mm:ss) hasta held_until y botón "Confirmar".
  * Recibe: butaca (con held_until). Al confirmar llama a alConfirmar(id). Devuelve: nada.
  */
 export function mostrarContador(b) {
@@ -304,9 +372,7 @@ export function mostrarContador(b) {
       setTimeout(() => { if (contadores.get(b.id) === registro) cerrarContador(b.id); }, 4000);
       return;
     }
-    const m = String(Math.floor(resta / 60)).padStart(2, '0');
-    const s = String(resta % 60).padStart(2, '0');
-    reloj.textContent = `${m}:${s}`;
+    reloj.textContent = `${String(Math.floor(resta / 60)).padStart(2, '0')}:${String(resta % 60).padStart(2, '0')}`;
     reloj.classList.toggle('urgente', resta <= 20);
   };
   const registro = { tarjeta: t, intervalo: setInterval(tic, 1000) };
@@ -315,7 +381,7 @@ export function mostrarContador(b) {
 }
 
 /**
- * Muestra un mensaje corto que desaparece solo.
+ * Mensaje corto que desaparece solo.
  * Recibe: texto y tipo ('ok' | 'error' | 'info'). Devuelve: nada.
  */
 export function avisar(texto, tipo = 'info') {
@@ -335,12 +401,23 @@ export function modoPOV(activo) {
   if (!el.volver) return;
   el.volver.hidden = !activo;
   el.raiz.classList.toggle('en-pov', !!activo);
-  if (activo && el.panel) el.panel.classList.add('plegado');
+  el.panel.classList.toggle('plegado', !!activo);
 }
 
-// ---------- Internos del mapa ----------
+// ---------- Internos ----------
 
-/** Cierra la ventana del nombre si está abierta. */
+/** Número de asiento (1-based) dentro de su sección. */
+function asientoDe(b) {
+  const s = seccionDe(b.zone, b.col);
+  return s ? b.col - s.desde + 1 : b.col + 1;
+}
+
+/** Cierra la pantalla de registro. */
+function cerrarRegistro() {
+  if (el.registro) { el.registro.remove(); el.registro = null; }
+}
+
+/** Cierra la ventana de confirmación. */
 function cerrarModal() {
   if (el.modal) { el.modal.remove(); el.modal = null; }
 }
@@ -354,15 +431,88 @@ function cerrarContador(id) {
   contadores.delete(id);
 }
 
-/** Ajusta el tamaño del canvas y dibuja todas las butacas. */
+/** Va a la sección anterior (-1) o siguiente (+1) dentro de la zona. */
+function moverSeccion(d) {
+  if (!seccionActual) return;
+  const lista = seccionesDe(seccionActual.zona);
+  const i = lista.findIndex((s) => s.id === seccionActual.id) + d;
+  if (i < 0 || i >= lista.length) return;
+  marcarActiva(seccionActual.zona, lista[i].id);
+  if (ev.alElegirSeccion) ev.alElegirSeccion(seccionActual.zona, lista[i].id);
+}
+
+/** Cuenta las butacas libres de la sección visible y actualiza la etiqueta. */
+function actualizarLibres() {
+  let n = 0;
+  for (const b of butacasPorId.values()) if (b.status === 'libre') n++;
+  el.libres.textContent = `${n} ${n === 1 ? 'libre' : 'libres'}`;
+}
+
+/** Resalta en el mini mapa la sección activa (y su zona) y escribe el pie. */
+function marcarActiva(zonaId, seccionId) {
+  for (const p of el.mini.querySelectorAll('.seg')) {
+    p.classList.toggle('activa', p.dataset.sec === seccionId);
+    p.classList.toggle('zona-act', p.dataset.zona === zonaId);
+  }
+  for (const t of el.mini.querySelectorAll('.letra')) t.classList.toggle('act', t.dataset.zona === zonaId);
+  const z = zonaPorId(zonaId);
+  el.miniPie.innerHTML = '';
+  const b = crear('b', '', `Sección ${seccionId}`);
+  el.miniPie.append(`Zona ${zonaId} · ${z.nombre} · `, b);
+}
+
+/** Construye el mini mapa SVG: óvalo, cancha y las 8 zonas partidas en secciones. */
+function construirMiniMapa() {
+  const RX = 84, RY = 60, R0 = 0.6, R1 = 1;
+  const pt = (a, r) => {
+    const rad = (a * Math.PI) / 180;
+    return [(RX * r * Math.cos(rad)).toFixed(2), (-RY * r * Math.sin(rad)).toFixed(2)];
+  };
+  const s = svg('svg', { class: 'mini', viewBox: '-100 -76 200 152', role: 'group', 'aria-label': 'Mapa del estadio' });
+  s.append(svg('ellipse', { class: 'cancha', rx: RX * 0.5, ry: RY * 0.5 }));
+  const txt = svg('text', { class: 'cancha-txt' });
+  txt.textContent = 'CANCHA';
+  s.append(txt);
+  for (const z of ZONAS) {
+    const span = z.hasta - z.desde;
+    for (const sec of seccionesDe(z.id)) {
+      const a0 = z.desde + (sec.desde / z.columnas) * span + 0.7;
+      const a1 = z.desde + (sec.hasta / z.columnas) * span - 0.7;
+      const pasos = Math.max(2, Math.ceil((a1 - a0) / 4));
+      const puntos = [];
+      for (let i = 0; i <= pasos; i++) puntos.push(pt(a0 + ((a1 - a0) * i) / pasos, R1));
+      for (let i = pasos; i >= 0; i--) puntos.push(pt(a0 + ((a1 - a0) * i) / pasos, R0));
+      const p = svg('path', { class: 'seg', d: 'M' + puntos.map((q) => q.join(',')).join('L') + 'Z' });
+      p.dataset.sec = sec.id;
+      p.dataset.zona = z.id;
+      const tt = svg('title');
+      tt.textContent = `Sección ${sec.id} · ${z.nombre}`;
+      p.append(tt);
+      p.addEventListener('click', () => {
+        marcarActiva(z.id, sec.id);
+        if (ev.alElegirSeccion) ev.alElegirSeccion(z.id, sec.id);
+      });
+      s.append(p);
+    }
+    const [lx, ly] = pt((z.desde + z.hasta) / 2, 1.15);
+    const l = svg('text', { class: 'letra', x: lx, y: ly });
+    l.dataset.zona = z.id;
+    l.textContent = z.id;
+    s.append(l);
+  }
+  return s;
+}
+
+/** Ajusta el canvas al ancho del contenedor y dibuja la sección completa. */
 function dibujarTodo() {
+  if (!seccionActual) return;
   pal = null;
-  const cols = zonaActual.columnas;
-  const anchoDisp = Math.max(200, el.marco.clientWidth - MARGEN * 2);
-  // Celda mínima de 9 px para poder tocar; si cabe, se agranda hasta 16
-  tam = Math.max(9, Math.min(16, Math.floor(anchoDisp / cols)));
-  const ancho = cols * tam + MARGEN * 2;
-  const alto = FILAS * tam + ALTO_CANCHA + MARGEN * 2 + 4;
+  const cols = seccionActual.hasta - seccionActual.desde;
+  const disp = el.marco.clientWidth;
+  if (disp < 100) return; // oculto: se redibuja cuando el ResizeObserver avise
+  celda = Math.max(8, Math.min(30, (disp - GUTTER) / cols));
+  const ancho = Math.floor(GUTTER + cols * celda);
+  const alto = Math.ceil(FILAS * celda + 6 + ALTO_CANCHA);
   const dpr = window.devicePixelRatio || 1;
   const c = el.lienzo;
   c.width = Math.round(ancho * dpr);
@@ -372,69 +522,77 @@ function dibujarTodo() {
   const ctx = c.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, ancho, alto);
+  const p = paleta();
+
+  // Números de fila cada 5 (fila 1 abajo, junto a la cancha)
+  ctx.fillStyle = p['texto-suave'];
+  ctx.font = `10px ${p.mono}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (let f = 0; f < FILAS; f++) {
+    if (f === 0 || (f + 1) % 5 === 0) ctx.fillText(String(f + 1), GUTTER - 5, (FILAS - 1 - f) * celda + celda / 2);
+  }
 
   // Franja CANCHA abajo
-  const yC = MARGEN + FILAS * tam + 4;
-  ctx.fillStyle = colorCSS('--superficie');
-  ctx.strokeStyle = colorCSS('--verde');
+  const yC = FILAS * celda + 6;
+  ctx.fillStyle = p.superficie;
+  ctx.strokeStyle = p.verde;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(MARGEN, yC, cols * tam, ALTO_CANCHA - 4, 6);
-  else ctx.rect(MARGEN, yC, cols * tam, ALTO_CANCHA - 4);
+  if (ctx.roundRect) ctx.roundRect(GUTTER, yC, cols * celda, ALTO_CANCHA - 2, 6);
+  else ctx.rect(GUTTER, yC, cols * celda, ALTO_CANCHA - 2);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = colorCSS('--verde');
-  ctx.font = `600 11px ${colorCSS('--mono')}`;
+  ctx.fillStyle = p.verde;
+  ctx.font = `600 11px ${p.mono}`;
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const yTexto = yC + (ALTO_CANCHA - 4) / 2;
-  const paso = Math.max(240, el.marco.clientWidth);
-  for (let x = MARGEN + Math.min(paso, cols * tam) / 2; x < MARGEN + cols * tam; x += paso) {
-    ctx.fillText('C A N C H A', x, yTexto);
-  }
+  ctx.fillText('C A N C H A', GUTTER + (cols * celda) / 2, yC + (ALTO_CANCHA - 2) / 2);
 
   for (let f = 0; f < FILAS; f++) for (let k = 0; k < cols; k++) pintarCelda(f, k, ctx);
 }
 
-/** Pinta una sola celda (fila, columna) del mapa. */
-function pintarCelda(fila, col, ctxDado) {
+/** Pinta una celda (fila, columna relativa a la sección). */
+function pintarCelda(fila, k, ctxDado) {
   const ctx = ctxDado || el.lienzo.getContext('2d');
-  const cols = zonaActual.columnas;
-  const id = rejilla[fila * cols + col];
+  const cols = seccionActual.hasta - seccionActual.desde;
+  const id = rejilla[fila * cols + k];
   const b = id ? butacasPorId.get(id) : null;
-  const x = MARGEN + col * tam;
-  const y = MARGEN + (FILAS - 1 - fila) * tam;
-  ctx.clearRect(x, y, tam, tam);
-  const g = tam > 10 ? 2 : 1; // separación entre butacas
-  ctx.fillStyle = b ? colorDe(b) : paleta().superficie;
+  const x = GUTTER + k * celda;
+  const y = (FILAS - 1 - fila) * celda;
+  const p = paleta();
+  ctx.clearRect(x, y, celda, celda);
+  ctx.fillStyle = b ? colorDe(b) : p.superficie;
   ctx.globalAlpha = b ? 1 : 0.5;
-  ctx.fillRect(x + g / 2, y + g / 2, tam - g, tam - g);
+  const lado = celda - SEP;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x + SEP / 2, y + SEP / 2, lado, lado, Math.min(3, lado / 3));
+  else ctx.rect(x + SEP / 2, y + SEP / 2, lado, lado);
+  ctx.fill();
   ctx.globalAlpha = 1;
   if (id && id === seleccion) {
-    ctx.strokeStyle = paleta().texto;
+    ctx.strokeStyle = p.texto;
     ctx.lineWidth = 2;
-    ctx.strokeRect(x + 1, y + 1, tam - 2, tam - 2);
+    ctx.stroke();
   }
 }
 
-/** Convierte el toque en el canvas a butaca y avisa con alTocarButaca(id). */
+/** Convierte el toque en el canvas a una butaca y avisa con alTocarButaca(id). */
 function alClicMapa(e) {
-  if (!zonaActual) return;
+  if (!seccionActual) return;
+  const cols = seccionActual.hasta - seccionActual.desde;
   const r = el.lienzo.getBoundingClientRect();
-  const x = e.clientX - r.left - MARGEN;
-  const y = e.clientY - r.top - MARGEN;
-  const col = Math.floor(x / tam);
-  const filaVisual = Math.floor(y / tam);
-  if (col < 0 || col >= zonaActual.columnas || filaVisual < 0 || filaVisual >= FILAS) return;
-  const fila = FILAS - 1 - filaVisual;
-  const id = rejilla[fila * zonaActual.columnas + col];
+  const k = Math.floor((e.clientX - r.left - GUTTER) / celda);
+  const visual = Math.floor((e.clientY - r.top) / celda);
+  if (k < 0 || k >= cols || visual < 0 || visual >= FILAS) return;
+  const fila = FILAS - 1 - visual;
+  const id = rejilla[fila * cols + k];
   if (!id) return;
   const anterior = seleccion;
   seleccion = id;
   if (anterior) {
     const a = butacasPorId.get(anterior);
-    if (a) pintarCelda(a.row, a.col);
+    if (a) pintarCelda(a.row, a.col - seccionActual.desde);
   }
-  pintarCelda(fila, col);
+  pintarCelda(fila, k);
   if (ev.alTocarButaca) ev.alTocarButaca(id);
 }

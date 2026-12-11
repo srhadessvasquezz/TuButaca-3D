@@ -2,27 +2,30 @@
  * main.js — Arranca TuButaca 3D y une las piezas.
  *
  * Conecta tres módulos que no se conocen entre sí:
- *   api.js       → datos en Supabase (reservas y tiempo real)
- *   stadium3d.js → estadio 3D y vista desde la butaca
- *   ui.js        → mapa de zona, nombre, contador y avisos
+ *   api.js       → Supabase: registro (Edge Function), reservas (Database) y tiempo real (Realtime)
+ *   stadium3d.js → estadio 3D, resalte de sección y vista desde la butaca
+ *   ui.js        → registro, selector de secciones, mapa, contador y avisos
  *
- * Flujo: elegir zona → tocar butaca (mapa o 3D) → ver POV + escribir nombre →
- * apartado 2 min → confirmar → vendido. Todo cambio llega a todos por Realtime.
- * Contrato completo en docs/CONTRATO.md.
+ * Flujo: escribir nombre → elegir zona y sección → tocar butaca (mapa o 3D) →
+ * ver POV + apartar 2 min → confirmar → vendida. Todo cambio llega a todos por Realtime.
+ * Contrato completo en docs/CONTRATO.md (versión 2).
  */
 import * as api from './api.js';
 import * as estadio from './stadium3d.js';
 import * as ui from './ui.js';
-import { ZONAS } from './zonas.js';
+import { ZONAS, seccionesDe, seccionDe } from './zonas.js';
 
 /** Butacas conocidas en memoria, por id (zona abierta + disponibles del estadio). */
 const butacas = new Map();
+/** Zonas ya cargadas completas. */
+const zonasCargadas = new Set();
 let zonaActual = ZONAS[0].id;
+let seccionActual = seccionesDe(zonaActual)[0].id;
 
 const MENSAJES = {
   ocupada: 'Esa butaca ya la tomó alguien',
   limite: 'Máximo 2 butacas por persona',
-  nombre: 'Escribí un nombre de 1 a 10 letras',
+  registro: 'Primero escribí tu nombre',
   vencido: 'Se venció el apartado, volvé a intentarlo',
   red: 'Sin conexión, probá de nuevo',
 };
@@ -31,23 +34,31 @@ const MENSAJES = {
 function actualizar(b) {
   butacas.set(b.id, b);
   estadio.pintarButacas([b]);
-  if (b.zone === zonaActual) ui.actualizarButaca(b);
+  ui.actualizarButaca(b);
 }
 
-/** Abre una zona: la carga completa y la muestra en el mapa 2D. */
-async function abrirZona(zona) {
+/** Todas las butacas en memoria de una zona. */
+const deZona = (zona) => [...butacas.values()].filter((b) => b.zone === zona);
+
+/** Abre una sección: carga su zona si hace falta, la resalta en 3D y la muestra en el mapa. */
+async function abrirSeccion(zona, seccion) {
   zonaActual = zona;
+  seccionActual = seccion || seccionesDe(zona)[0].id;
+  estadio.enfocarSeccion(zonaActual, seccionActual);
   try {
-    const lista = await api.cargarZona(zona);
-    lista.forEach((b) => butacas.set(b.id, b));
-    ui.mostrarZona(zona, lista);
+    if (!zonasCargadas.has(zona)) {
+      const lista = await api.cargarZona(zona);
+      lista.forEach((b) => butacas.set(b.id, b));
+      zonasCargadas.add(zona);
+    }
+    if (zona === zonaActual) ui.mostrarSeccion(zona, seccionActual, deZona(zona));
   } catch {
     ui.avisar(MENSAJES.red, 'error');
   }
 }
 
-/** Al tocar una butaca: POV en 3D y, si está libre, pedir nombre. */
-function tocarButaca(id) {
+/** Al tocar una butaca: POV en 3D y, si está libre, ofrecer apartarla. */
+async function tocarButaca(id) {
   estadio.verDesde(id);
   ui.modoPOV(true);
   let b = butacas.get(id);
@@ -55,42 +66,39 @@ function tocarButaca(id) {
     const u = estadio.ubicacionDe(id) || {};
     b = { id, zone: u.zona, row: u.fila, col: u.col, status: 'vendido' };
   }
-  if (b.mine && b.status === 'apartado') ui.mostrarContador(b);
-  else if (b.status === 'libre') ui.pedirNombre(b);
-  else ui.avisar(b.name ? `Ocupada por ${b.name}` : 'Butaca ocupada', 'info');
-}
+  // Si se tocó en el 3D una butaca de otra sección, abrir esa sección en el mapa.
+  const sec = seccionDe(b.zone, b.col);
+  if (sec && (b.zone !== zonaActual || sec.id !== seccionActual)) await abrirSeccion(b.zone, sec.id);
 
-/** Tarjeta de bienvenida: explica la app en 3 pasos. Se cierra con un toque. */
-function bienvenida() {
-  const fondo = document.createElement('div');
-  fondo.className = 'bienvenida';
-  fondo.innerHTML = `
-    <div class="bienvenida-tarjeta">
-      <span class="etiqueta">BUILDER DAY · SAN SALVADOR</span>
-      <h2>Elegí tu butaca y mirá la cancha <b>desde ahí</b></h2>
-      <ol>
-        <li><b>Elegí una zona</b> arriba.</li>
-        <li><b>Tocá una butaca verde</b> en el mapa o en el estadio: vas a ver la vista desde ese asiento.</li>
-        <li><b>Escribí tu nombre</b> y confirmá antes de 2 minutos. Máximo 2 butacas.</li>
-      </ol>
-      <p>Todo pasa en vivo: si alguien aparta una butaca, la vas a ver cambiar al instante.</p>
-      <button class="btn btn-pri" type="button">Empezar</button>
-    </div>`;
-  fondo.querySelector('button').addEventListener('click', () => fondo.remove());
-  document.body.append(fondo);
+  if (b.mine && b.status === 'apartado') ui.mostrarContador(b);
+  else if (b.status === 'libre') {
+    const nombre = api.nombreGuardado();
+    if (!nombre) ui.pedirRegistro();
+    else ui.confirmarApartado(b, nombre);
+  } else ui.avisar(b.name ? `Ocupada por ${b.name}` : 'Butaca ocupada', 'info');
 }
 
 async function iniciar() {
-  bienvenida();
   estadio.crearEstadio(document.getElementById('escena'), { alTocarButaca: tocarButaca });
 
   ui.crearUI(document.getElementById('ui'), {
-    alElegirZona: abrirZona,
+    alRegistrar: async (nombre) => {
+      const r = await api.registrar(nombre);
+      if (r.ok) {
+        ui.mostrarUsuario(r.nombre);
+        ui.avisar(`¡Hola, ${r.nombre}! Elegí una sección`, 'ok');
+      }
+      return r;
+    },
+    alElegirSeccion: abrirSeccion,
     alTocarButaca: tocarButaca,
-    alReservar: async (id, nombre) => {
-      const r = await api.reservar(id, nombre);
-      if (!r.ok) return ui.avisar(MENSAJES[r.error] || 'No se pudo apartar', 'error');
-      const b = { ...butacas.get(id), status: 'apartado', name: nombre.trim(), mine: true,
+    alReservar: async (id) => {
+      const r = await api.reservar(id);
+      if (!r.ok) {
+        if (r.error === 'registro') ui.pedirRegistro();
+        return ui.avisar(MENSAJES[r.error] || 'No se pudo apartar', 'error');
+      }
+      const b = { ...butacas.get(id), status: 'apartado', name: api.nombreGuardado(), mine: true,
                   held_until: new Date(Date.now() + 120000).toISOString() };
       actualizar(b);
       ui.mostrarContador(b);
@@ -104,9 +112,15 @@ async function iniciar() {
     },
     alVolver: () => {
       estadio.vistaGeneral();
+      estadio.enfocarSeccion(zonaActual, seccionActual);
       ui.modoPOV(false);
     },
   });
+
+  // Nombre primero: si no hay registro en este navegador, se pide al entrar.
+  const nombre = api.nombreGuardado();
+  if (nombre) ui.mostrarUsuario(nombre);
+  else ui.pedirRegistro();
 
   // Realtime: cada cambio en la base se refleja en todos los navegadores.
   api.alCambiar((b) => actualizar({ ...b, mine: butacas.get(b.id)?.mine && b.status !== 'libre' }));
@@ -119,7 +133,7 @@ async function iniciar() {
   } catch {
     ui.avisar(MENSAJES.red, 'error');
   }
-  abrirZona(zonaActual);
+  abrirSeccion(zonaActual, seccionActual);
 }
 
 iniciar();
