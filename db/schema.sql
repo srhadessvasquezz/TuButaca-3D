@@ -5,7 +5,7 @@
 --   2. Reglas de acceso (RLS): todos pueden leer, nadie escribe directo.
 --   3. Funciones `reservar` y `confirmar`: la única forma de cambiar una butaca.
 --   4. Publicación en Realtime para avisar cambios al instante.
---   5. Datos iniciales: ~95 % vendido, el resto libre.
+--   5. Datos iniciales: ~75 % vendido, el resto libre.
 --
 -- Se puede correr completo en el editor SQL de Supabase. Es idempotente
 -- en lo posible (borra y recrea la tabla).
@@ -134,7 +134,7 @@ alter publication supabase_realtime add table public.seats;
 
 -- 5. Datos iniciales ------------------------------------------------------
 -- Zonas en el mismo orden que src/zonas.js. 36 filas; la zona H tiene 4,372
--- butacas (última fila incompleta). ~95 % vendido con nombres de ejemplo.
+-- butacas (última fila incompleta). ~75 % vendido con nombres de ejemplo.
 with zonas(orden, zone, columnas, total) as (
   values (1,'E',200,7200),(2,'D',128,4608),(3,'C',170,6120),(4,'B',128,4608),
          (5,'A',200,7200),(6,'H',122,4372),(7,'G',170,6120),(8,'F',128,4608)
@@ -152,7 +152,7 @@ numeradas as (
 )
 insert into public.seats (id, zone, row, col, status, name)
 select id, zone, fila, col,
-       case when random() < 0.95 then 'vendido' else 'libre' end,
+       case when random() < 0.75 then 'vendido' else 'libre' end,
        null
 from numeradas;
 

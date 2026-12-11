@@ -160,6 +160,14 @@ export function crearUI(raiz, eventos = {}) {
   const toasts = crear('div', 'toasts');
   toasts.setAttribute('aria-live', 'polite');
 
+  const leyenda3d = crear('div', 'leyenda leyenda-3d');
+  for (const [clase, txt] of [['libre', 'Libre'], ['apartado', 'Apartada'], ['vendido', 'Vendida'], ['mia', 'Mía']]) {
+    const it = crear('span', 'ley');
+    it.append(crear('i', 'punto ' + clase), document.createTextNode(txt));
+    leyenda3d.append(it);
+  }
+  barra.append(leyenda3d);
+
   raiz.append(barra, panel, pilaContadores, toasts);
   el = { raiz, barra, usuario, usuarioNombre, volver, panel, asa, mini, miniPie, seccion, titulo, libres, ant, sig, marco, lienzo, pilaContadores, toasts };
 
@@ -193,6 +201,20 @@ export function pedirRegistro(nombreActual = '') {
     li.append(crear('span', 'num', String(i + 1)), crear('span', '', t));
     pasos.append(li);
   });
+  // Qué significa cada color, antes de ver el estadio.
+  const colores = crear('div', 'colores');
+  colores.append(crear('span', 'etiqueta-mono', 'Colores de las butacas'));
+  for (const [clase, titulo, detalle] of [
+    ['libre', 'Verde', 'Libre: tocala para apartarla'],
+    ['apartado', 'Ámbar', 'Apartada: alguien la tiene 2 min'],
+    ['vendido', 'Gris', 'Vendida: ya tiene dueño'],
+  ]) {
+    const fila = crear('div', 'color-fila');
+    const txt = crear('span', '');
+    txt.append(crear('b', '', titulo + ' · '), document.createTextNode(detalle));
+    fila.append(crear('i', 'punto grande ' + clase), txt);
+    colores.append(fila);
+  }
   const campo = crear('label', 'campo');
   const input = crear('input', 'entrada');
   input.type = 'text';
@@ -212,7 +234,7 @@ export function pedirRegistro(nombreActual = '') {
     logo,
     crear('span', 'registro-etiqueta', 'BUILDER DAY · SAN SALVADOR'),
     crear('h3', 'registro-titulo', 'Elegí tu butaca y mirá la cancha desde ahí'),
-    pasos, campo, entrar
+    pasos, colores, campo, entrar
   );
   if (nombreActual) {
     const c = crear('button', 'registro-cerrar', 'Cancelar');
@@ -391,6 +413,23 @@ export function avisar(texto, tipo = 'info') {
   el.toasts.append(t);
   setTimeout(() => t.classList.add('saliendo'), 2600);
   setTimeout(() => t.remove(), 3000);
+}
+
+/**
+ * Aviso grande en el centro de la pantalla (por ejemplo, "Butaca ocupada").
+ * Recibe: titulo y detalle opcional. Se cierra solo o al tocarlo. Devuelve: nada.
+ */
+export function avisarCentro(titulo, detalle = '') {
+  if (!el.raiz) return;
+  el.raiz.querySelector('.aviso-centro')?.remove();
+  const caja = crear('div', 'aviso-centro');
+  caja.setAttribute('role', 'alert');
+  caja.append(crear('strong', '', titulo));
+  if (detalle) caja.append(crear('span', '', detalle));
+  caja.addEventListener('click', () => caja.remove());
+  el.raiz.append(caja);
+  setTimeout(() => caja.classList.add('saliendo'), 2200);
+  setTimeout(() => caja.remove(), 2600);
 }
 
 /**

@@ -234,3 +234,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .contadores { left: 20px; right: auto; width: 360px; top: 68px; }
   .toasts { left: 20px; transform: none; bottom: 20px; }
 }
+
+/* ============ Colores en el registro y aviso central ============ */
+.colores { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--borde); border-radius: var(--radio); background: var(--superficie); }
+.color-fila { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.punto.grande { width: 18px; height: 18px; border-radius: 5px; flex: 0 0 auto; }
+.leyenda-3d { padding: 6px 10px; border-radius: 999px; background: var(--vidrio); border: 1px solid var(--borde); align-self: flex-start; }
+.aviso-centro {
+  position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 70;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
+  min-width: min(80vw, 300px); padding: 18px 22px; border-radius: 16px;
+  background: var(--superficie); border: 1px solid var(--ambar); box-shadow: var(--sombra);
+  pointer-events: auto; transition: opacity .3s;
+}
+.aviso-centro strong { font-size: 20px; color: var(--ambar); }
+.aviso-centro span { color: var(--texto-suave); font-size: 14px; }
+.aviso-centro.saliendo { opacity: 0; }

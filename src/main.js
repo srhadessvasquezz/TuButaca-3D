@@ -75,7 +75,8 @@ async function tocarButaca(id) {
     const nombre = api.nombreGuardado();
     if (!nombre) ui.pedirRegistro();
     else ui.confirmarApartado(b, nombre);
-  } else ui.avisar(b.name ? `Ocupada por ${b.name}` : 'Butaca ocupada', 'info');
+  } else if (b.status === 'apartado') ui.avisarCentro('Butaca apartada', b.name ? `La tiene ${b.name} por 2 minutos` : 'Alguien la está apartando');
+  else ui.avisarCentro('Butaca ocupada', b.name ? `Es de ${b.name}. Elegí una verde` : 'Elegí una butaca verde');
 }
 
 async function iniciar() {
@@ -96,6 +97,7 @@ async function iniciar() {
       const r = await api.reservar(id);
       if (!r.ok) {
         if (r.error === 'registro') ui.pedirRegistro();
+        if (r.error === 'ocupada') return ui.avisarCentro('Butaca ocupada', 'Alguien la tomó primero. Elegí otra verde');
         return ui.avisar(MENSAJES[r.error] || 'No se pudo apartar', 'error');
       }
       const b = { ...butacas.get(id), status: 'apartado', name: api.nombreGuardado(), mine: true,
@@ -118,9 +120,13 @@ async function iniciar() {
   });
 
   // Nombre primero: si no hay registro en este navegador, se pide al entrar.
+  // Si ya hay nombre guardado, se vuelve a registrar en silencio para que
+  // quede en Supabase aunque la base se haya reiniciado.
   const nombre = api.nombreGuardado();
-  if (nombre) ui.mostrarUsuario(nombre);
-  else ui.pedirRegistro();
+  if (nombre) {
+    ui.mostrarUsuario(nombre);
+    api.registrar(nombre).then((r) => { if (!r.ok) ui.pedirRegistro(nombre); });
+  } else ui.pedirRegistro();
 
   // Realtime: cada cambio en la base se refleja en todos los navegadores.
   api.alCambiar((b) => actualizar({ ...b, mine: butacas.get(b.id)?.mine && b.status !== 'libre' }));
