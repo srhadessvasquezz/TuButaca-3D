@@ -1,0 +1,43 @@
+/*
+ * styles.css — Colores y diseño de TuButaca 3D.
+ * Estilo Supabase Builder Day: fondo oscuro, verde Supabase con aura.
+ * Todos los módulos usan SOLO estas variables de color.
+ */
+:root {
+  --fondo: #121212;
+  --superficie: #1c1c1c;
+  --borde: #2e2e2e;
+  --texto: #ededed;
+  --texto-suave: #a0a0a0;
+  --verde: #3ecf8e;
+  --verde-claro: #a8f0cc;
+  --aura: 0 0 24px rgba(62, 207, 142, 0.45);
+  --ambar: #f5a524;
+  --gris-vendido: #3a3a3a;
+  /* Estados de butaca */
+  --libre: var(--verde);
+  --apartado: var(--ambar);
+  --vendido: var(--gris-vendido);
+  --mia: var(--verde-claro);
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--texto); font-family: var(--sans); overflow: hidden; }
+body {
+  background-image: radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+#escena { position: fixed; inset: 0; }
+#ui { position: fixed; inset: 0; pointer-events: none; }
+#ui > * { pointer-events: auto; }
+
+.etiqueta {
+  font-family: var(--mono); font-size: 12px; letter-spacing: .08em;
+  background: var(--verde-claro); color: #0b2a1c; padding: 4px 8px; border-radius: 4px;
+}
+.portada { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 8px; }
+.portada h1 { font-size: clamp(36px, 10vw, 72px); margin: 8px 0 0; }
+.portada h1 b { color: var(--verde); text-shadow: var(--aura); }
+.portada p { color: var(--texto-suave); margin: 0; }

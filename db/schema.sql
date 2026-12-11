@@ -1,0 +1,10 @@
+-- schema.sql — Base de datos de TuButaca 3D (Supabase / Postgres).
+--
+-- Qué crea:
+--   1. Tabla `seats` con las 44,836 butacas del estadio.
+--   2. Reglas de acceso (RLS): todos pueden leer, nadie escribe directo.
+--   3. Funciones `reservar` y `confirmar`: la única forma de cambiar una butaca.
+--   4. Publicación en Realtime para avisar cambios al instante.
+--   5. Datos iniciales: ~95 % vendido, el resto libre.
+--
+-- Pendiente: fase 2 (agente principal).

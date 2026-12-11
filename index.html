@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TuButaca 3D</title>
+  <meta name="description" content="Reservá tu butaca en tiempo real y mirá la cancha desde tu asiento en 3D.">
+  <meta name="theme-color" content="#121212">
+  <link rel="stylesheet" href="src/styles.css">
+  <!-- Librerías externas (no escritas por nosotros): three.js y supabase-js desde esm.sh -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://esm.sh/three@0.170.0",
+      "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!-- Escena 3D (la dibuja src/stadium3d.js) -->
+  <div id="escena"></div>
+  <!-- Interfaz encima del 3D (la arma src/ui.js) -->
+  <div id="ui"></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
