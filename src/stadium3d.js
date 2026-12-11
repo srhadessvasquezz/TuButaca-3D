@@ -500,7 +500,7 @@ function cuadro(t) {
     camera.fov += (fov - camera.fov) * 0.2;
     camera.updateProjectionMatrix();
   }
-  if (contorno) contorno.getObjectByName('velo').material.opacity = 0.1 + 0.06 * Math.sin((t || 0) / 300);
+  if (contorno) contorno.getObjectByName('velo').material.opacity = 0.12; // fijo: sin parpadeo
   if (halo.visible) {
     const k = 1 + 0.15 * Math.sin((t || 0) / 250);
     halo.children[0].scale.set(k, k, 1);

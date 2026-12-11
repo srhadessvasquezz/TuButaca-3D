@@ -174,7 +174,14 @@ export function crearUI(raiz, eventos = {}) {
   lienzo.addEventListener('click', alClicMapa);
   asa.addEventListener('click', () => panel.classList.toggle('plegado'));
   // Redibujar si cambia el ancho disponible (giro de pantalla, panel plegado/abierto)
-  if (window.ResizeObserver) new ResizeObserver(() => { if (seccionActual) dibujarTodo(); }).observe(marco);
+  // Redibuja solo si cambia el ancho de verdad (evita el bucle barra de scroll ↔ tamaño del mapa).
+  let anchoPrevio = 0;
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    const w = marco.clientWidth;
+    if (lienzo.style.width && Math.abs(w - anchoPrevio) < 24) return;
+    anchoPrevio = w;
+    if (seccionActual) dibujarTodo();
+  }).observe(marco);
 }
 
 /**

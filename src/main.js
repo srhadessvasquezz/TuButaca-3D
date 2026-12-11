@@ -44,7 +44,7 @@ const deZona = (zona) => [...butacas.values()].filter((b) => b.zone === zona);
 async function abrirSeccion(zona, seccion) {
   zonaActual = zona;
   seccionActual = seccion || seccionesDe(zona)[0].id;
-  estadio.enfocarSeccion(zonaActual, seccionActual);
+  try { estadio.enfocarSeccion(zonaActual, seccionActual); } catch (e) { console.warn('3D', e); }
   try {
     if (!zonasCargadas.has(zona)) {
       const lista = await api.cargarZona(zona);
@@ -52,7 +52,8 @@ async function abrirSeccion(zona, seccion) {
       zonasCargadas.add(zona);
     }
     if (zona === zonaActual) ui.mostrarSeccion(zona, seccionActual, deZona(zona));
-  } catch {
+  } catch (e) {
+    console.error(e);
     ui.avisar(MENSAJES.red, 'error');
   }
 }
@@ -131,6 +132,7 @@ async function iniciar() {
   // Realtime: cada cambio en la base se refleja en todos los navegadores.
   api.alCambiar((b) => actualizar({ ...b, mine: butacas.get(b.id)?.mine && b.status !== 'libre' }));
 
+  abrirSeccion(zonaActual, seccionActual); // primero la sección visible, sin esperar el resto
   try {
     await api.cargarMias();
     const disponibles = await api.cargarDisponibles();
@@ -139,7 +141,6 @@ async function iniciar() {
   } catch {
     ui.avisar(MENSAJES.red, 'error');
   }
-  abrirSeccion(zonaActual, seccionActual);
 }
 
 iniciar();
