@@ -35,3 +35,35 @@ for (const z of ZONAS) {
 
 /** Devuelve la zona por su letra. */
 export const zonaPorId = (id) => ZONAS.find((z) => z.id === id);
+
+/**
+ * Secciones: cada zona se parte en bloques de ~25 columnas (como las
+ * secciones de un estadio real: E1, E2, …). Así el mapa 2D muestra solo
+ * un bloque de 36 filas × ~25 columnas, que entra en un celular sin desplazarse.
+ */
+export const COLUMNAS_POR_SECCION = 25;
+
+/**
+ * seccionesDe(zonaId) → [{ id: 'E1', zona: 'E', numero: 1, desde, hasta }]
+ * `desde` y `hasta` son columnas (hasta exclusiva). Reparte las columnas
+ * de forma pareja entre las secciones.
+ */
+export function seccionesDe(zonaId) {
+  const z = zonaPorId(zonaId);
+  if (!z) return [];
+  const n = Math.ceil(z.columnas / COLUMNAS_POR_SECCION);
+  const base = Math.floor(z.columnas / n);
+  const extra = z.columnas % n;
+  const lista = [];
+  let col = 0;
+  for (let i = 0; i < n; i++) {
+    const ancho = base + (i < extra ? 1 : 0);
+    lista.push({ id: `${z.id}${i + 1}`, zona: z.id, numero: i + 1, desde: col, hasta: col + ancho });
+    col += ancho;
+  }
+  return lista;
+}
+
+/** seccionDe(zonaId, col) → la sección que contiene esa columna. */
+export const seccionDe = (zonaId, col) =>
+  seccionesDe(zonaId).find((s) => col >= s.desde && col < s.hasta);

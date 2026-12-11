@@ -62,3 +62,37 @@ Errores posibles en `error`: `'ocupada'`, `'limite'` (ya tiene 2), `'nombre'` (v
 | `pedirNombre(butaca)` | Abre la ventana del nombre (máx. 10). |
 | `mostrarContador(butaca)` | Muestra el tiempo que queda del apartado. |
 | `avisar(texto, tipo)` | Mensaje corto: `'ok'`, `'error'`, `'info'`. |
+
+---
+
+## Versión 2 (rediseño)
+
+**Cambios clave:**
+1. **Nombre primero.** Al entrar se pide el nombre (1–10 caracteres) una sola vez. Se registra en Supabase con la Edge Function `registrar` y se guarda en el navegador. Después, apartar una butaca ya no pide nombre: usa el registrado.
+2. **Secciones.** Cada zona se parte en secciones de ~25 columnas (`seccionesDe(zona)` en `src/zonas.js`, ids como `E1`, `E2`…). El usuario elige **zona → sección**, y el mapa 2D muestra solo esa sección (36 filas × ~25 columnas), sin desplazarse.
+
+### `src/ui.js` (v2)
+
+| Función | Qué hace |
+|---|---|
+| `crearUI(raiz, { alRegistrar, alElegirSeccion, alTocarButaca, alReservar, alConfirmar, alVolver })` | `alRegistrar(nombre)` devuelve `Promise<{ok, error?}>`; `alElegirSeccion(zonaId, seccionId)`; `alReservar(id)` sin nombre. |
+| `pedirRegistro(nombreActual?)` | Pantalla inicial: logo, explicación en 3 pasos y campo de nombre (máx. 10). Llama a `alRegistrar`; si `ok`, se cierra. Muestra el error si no. |
+| `mostrarUsuario(nombre)` | Muestra el nombre registrado en la barra (con opción de cambiarlo → `pedirRegistro`). |
+| `mostrarSeccion(zonaId, seccionId, butacas)` | Mapa 2D de la sección. `butacas` = todas las de la **zona**; filtrar por columnas de la sección. |
+| `confirmarApartado(butaca, nombre)` | Ventana corta: "Apartar Zona E · Sección E3 · Fila 5 · Asiento 12 a nombre de X" → `alReservar(id)`. |
+| `actualizarButaca`, `mostrarContador`, `avisar`, `modoPOV` | Igual que v1. |
+
+### `src/stadium3d.js` (v2, agrega)
+
+| Función | Qué hace |
+|---|---|
+| `enfocarSeccion(zonaId, seccionId)` | Resalta las butacas de esa sección (las demás se atenúan) y mueve la cámara de la vista general para mirarla. `null` quita el resalte. |
+| `alTocarButaca` | Sigue igual. |
+
+### `src/api.js` (v2)
+
+| Función | Qué hace |
+|---|---|
+| `registrar(nombre)` | Llama a la Edge Function `registrar`. `Promise<{ok, error?}>`. Guarda el nombre en `localStorage`. |
+| `nombreGuardado()` | Nombre registrado en este navegador o `null`. |
+| `reservar(id)` | Ya no recibe nombre; la base usa el del registro. Error `'registro'` si no hay. |

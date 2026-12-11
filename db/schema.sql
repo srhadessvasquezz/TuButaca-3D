@@ -159,3 +159,39 @@ from numeradas;
 update public.seats
    set name = (array['Ana','Luis','Sofía','Carlos','Majo','Diego','Vale','Kevin','Gaby','Nelson'])[1 + (id % 10)]
  where status = 'vendido';
+
+-- 6. Registro de visitantes (versión 2) ----------------------------------
+-- El nombre se escribe una sola vez al entrar. La Edge Function `registrar`
+-- (supabase/functions/registrar) lo valida y lo guarda aquí con la huella
+-- del dispositivo. `reservar` ya no recibe nombre: lo toma de esta tabla.
+create table if not exists public.visitantes (
+  device_id text primary key,
+  nombre varchar(10) not null check (char_length(btrim(nombre)) between 1 and 10),
+  creado timestamptz not null default now()
+);
+alter table public.visitantes enable row level security;
+revoke all on public.visitantes from anon, authenticated;
+
+drop function if exists public.reservar(int, text, text);
+create or replace function public.reservar(p_id int, p_device text)
+returns text language plpgsql security definer set search_path = public as $$
+declare
+  v_huella text := encode(sha256(convert_to(coalesce(p_device, ''), 'UTF8')), 'hex');
+  v_nombre text;
+  v_tiene int;
+begin
+  if coalesce(p_device, '') = '' then return 'registro'; end if;
+  select nombre into v_nombre from visitantes where device_id = v_huella;
+  if v_nombre is null then return 'registro'; end if;
+  perform pg_advisory_xact_lock(hashtext(v_huella));
+  select count(*) into v_tiene from seats where device_id = v_huella
+    and (status = 'vendido' or (status = 'apartado' and held_until > now()));
+  if v_tiene >= 2 then return 'limite'; end if;
+  update seats set status = 'apartado', name = v_nombre, device_id = v_huella,
+         held_until = now() + interval '2 minutes'
+   where id = p_id and (status = 'libre' or (status = 'apartado' and held_until <= now()));
+  if not found then return 'ocupada'; end if;
+  return 'ok';
+end; $$;
+revoke all on function public.reservar(int, text) from public;
+grant execute on function public.reservar(int, text) to anon, authenticated;

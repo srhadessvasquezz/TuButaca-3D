@@ -1,15 +1,17 @@
 /**
  * api.js — Todo lo que habla con Supabase.
  *
- * Usa dos funciones de Supabase:
+ * Usa tres funciones de Supabase:
  *   - Database: leer butacas y reservar mediante funciones SQL (db/schema.sql).
  *   - Realtime: escuchar cambios en la tabla `seats`.
+ *   - Edge Functions: `registrar` valida y guarda el nombre del visitante.
  *
  * No hay login: cada navegador guarda un identificador propio (device_id) que
  * la base usa para el límite de 2 butacas por persona.
  *
  * Funciones públicas (ver docs/CONTRATO.md):
- *   cargarZona(zona), reservar(id, nombre), confirmar(id), alCambiar(cb)
+ *   registrar(nombre), nombreGuardado(), cargarZona(zona), reservar(id),
+ *   confirmar(id), alCambiar(cb)
  */
 import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
@@ -82,12 +84,31 @@ export async function cargarDisponibles() {
   return partes.map(preparar);
 }
 
+/** Nombre registrado en este navegador, o null si todavía no se registró. */
+export const nombreGuardado = () => localStorage.getItem('tubutaca-nombre');
+
 /**
- * Aparta una butaca 2 minutos a nombre de este dispositivo.
- * @returns {Promise<{ok: boolean, error?: string}>} error: 'ocupada' | 'limite' | 'nombre'
+ * Registra el nombre del visitante con la Edge Function `registrar`.
+ * @param {string} nombre 1 a 10 caracteres
+ * @returns {Promise<{ok: boolean, nombre?: string, error?: string}>} error: 'nombre' | 'red'
  */
-export async function reservar(id, nombre) {
-  const { data, error } = await supabase.rpc('reservar', { p_id: id, p_nombre: nombre, p_device: DEVICE });
+export async function registrar(nombre) {
+  const { data, error } = await supabase.functions.invoke('registrar', { body: { device: DEVICE, nombre } });
+  if (error) {
+    const cuerpo = await error.context?.json?.().catch(() => null);
+    return { ok: false, error: cuerpo?.error || 'red' };
+  }
+  if (!data?.ok) return { ok: false, error: data?.error || 'red' };
+  localStorage.setItem('tubutaca-nombre', data.nombre);
+  return { ok: true, nombre: data.nombre };
+}
+
+/**
+ * Aparta una butaca 2 minutos con el nombre registrado de este dispositivo.
+ * @returns {Promise<{ok: boolean, error?: string}>} error: 'ocupada' | 'limite' | 'registro'
+ */
+export async function reservar(id) {
+  const { data, error } = await supabase.rpc('reservar', { p_id: id, p_device: DEVICE });
   if (error) return { ok: false, error: 'red' };
   if (data === 'ok') mias.add(id);
   return data === 'ok' ? { ok: true } : { ok: false, error: data };
