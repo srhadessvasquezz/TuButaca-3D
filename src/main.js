@@ -60,7 +60,28 @@ function tocarButaca(id) {
   else ui.avisar(b.name ? `Ocupada por ${b.name}` : 'Butaca ocupada', 'info');
 }
 
+/** Tarjeta de bienvenida: explica la app en 3 pasos. Se cierra con un toque. */
+function bienvenida() {
+  const fondo = document.createElement('div');
+  fondo.className = 'bienvenida';
+  fondo.innerHTML = `
+    <div class="bienvenida-tarjeta">
+      <span class="etiqueta">BUILDER DAY · SAN SALVADOR</span>
+      <h2>Elegí tu butaca y mirá la cancha <b>desde ahí</b></h2>
+      <ol>
+        <li><b>Elegí una zona</b> arriba.</li>
+        <li><b>Tocá una butaca verde</b> en el mapa o en el estadio: vas a ver la vista desde ese asiento.</li>
+        <li><b>Escribí tu nombre</b> y confirmá antes de 2 minutos. Máximo 2 butacas.</li>
+      </ol>
+      <p>Todo pasa en vivo: si alguien aparta una butaca, la vas a ver cambiar al instante.</p>
+      <button class="btn btn-pri" type="button">Empezar</button>
+    </div>`;
+  fondo.querySelector('button').addEventListener('click', () => fondo.remove());
+  document.body.append(fondo);
+}
+
 async function iniciar() {
+  bienvenida();
   estadio.crearEstadio(document.getElementById('escena'), { alTocarButaca: tocarButaca });
 
   ui.crearUI(document.getElementById('ui'), {
